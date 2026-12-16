@@ -15,6 +15,7 @@ Live: https://ping-pong-tracker.netlify.app (deploys from `main` on GitHub)
 
 ## Done (2026-12-16)
 - Rotation: every game moves each player one seat clockwise (NA → NB → SB → SA), back home after 4 games. Tournaments saved before the 2026-11-09 update were stuck on the old schedule (player 1 never moved) until "End Tournament"; they now switch to clockwise from their next game, keeping recorded results. The seating of each game is saved in `seatings`.
+- Partners: rotation alone kept Carl–Rich and Rick–Rico apart forever. At the start of each new round two players now trade places (alternately the right-hand seats and the South seats), and the game screen names them. Over 12 games each of the 6 partnerships plays 4 times.
 
 ## Next
 - Nothing queued.
