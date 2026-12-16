@@ -215,14 +215,14 @@
             <input type="text" id="p3" placeholder="South player 1" value="Rico" aria-label="South player 1">
             <input type="text" id="p4" placeholder="South player 2" value="Rich" aria-label="South player 2">
         </fieldset>
-        <p class="hint">After each game, move one position to your left while facing the table. A round is 4 games, returning everyone to their starting position.</p>
+        <p class="hint">After each game, move one seat clockwise (one position to your left while facing the table). A round is 4 games, returning everyone to their starting position.</p>
         <button class="primary" onclick="startGame()">Start Tournament</button>
     </div>
 
     <div id="game-screen" class="screen">
         <h2 id="round-title">Round 1 · Game 1 of 4</h2>
         <p class="hint">Tap the end that won</p>
-        <p class="hint" id="rotation-hint">After each game, move one position to your left.</p>
+        <p class="hint" id="rotation-hint">After each game, move one seat clockwise (to your left).</p>
 
         <div class="table" aria-label="Ping pong table, viewed from above">
             <div class="end north" role="button" tabindex="0" aria-label="North team won" onclick="recordWin('North')" onkeydown="cardKey(event, 'North')">
@@ -284,18 +284,16 @@
     </div>
 
     <script>
-        // Seats are screen-left/right: [northA, northB, southA, southB].
-        // Facing the table, left moves NA → NB → SB → SA → NA.
-        const leftRotation = [
-            [0, 1, 2, 3],
-            [2, 0, 3, 1],
-            [3, 2, 1, 0],
-            [1, 3, 0, 2]
-        ];
-        // Keep existing tournaments on their original schedule so saved wins stay correct.
+        // A seating is [northA, northB, southA, southB]: player indexes, seats screen-left/right.
+        // After each game everyone moves one seat clockwise (seen from above; the same as
+        // "one position to your left" facing the table): NA → NB → SB → SA → NA.
+        // Four games bring everyone back to their starting seat.
+        function clockwise([nA, nB, sA, sB]) { return [sA, nA, sB, nB]; }
+        const GAMES_PER_ROUND = 4;
+        // Tournaments saved before 2026-11-09 used this schedule, on which player 1 never
+        // moved. Games already played on it keep their seating so saved wins stay correct;
+        // every later game rotates clockwise from the last seating.
         const legacyRotation = [[0, 1, 2, 3], [0, 2, 1, 3], [0, 3, 1, 2]];
-        let combinations = leftRotation;
-        let GAMES_PER_ROUND = combinations.length;
         const STORAGE_KEY = 'pingPongState';
 
         // State: player names, one result per completed game ('North' | 'South'),
@@ -305,15 +303,27 @@
         let gameIndex = 0;
         let phase = 'game'; // 'game' = waiting for a result, 'ranking' = result recorded
         let currentMatch = [];
+        let seatings = []; // seatings[i] = who sat where in game i
+
+        function seatingFor(i) {
+            if (seatings.length === 0) seatings.push([0, 1, 2, 3]);
+            while (seatings.length <= i) seatings.push(clockwise(seatings[seatings.length - 1]));
+            return seatings[i];
+        }
 
         window.onload = () => {
             const savedState = localStorage.getItem(STORAGE_KEY);
             if (savedState) {
                 const state = JSON.parse(savedState);
-                combinations = state.rotation === 'left' ? leftRotation : legacyRotation;
-                GAMES_PER_ROUND = combinations.length;
                 players = state.players;
                 results = state.results || [];
+                if (Array.isArray(state.seatings)) {
+                    seatings = state.seatings;
+                } else if (state.rotation === 'left') {
+                    seatings = []; // the clockwise schedule, rebuilt by seatingFor()
+                } else {
+                    seatings = results.map((_, i) => legacyRotation[i % legacyRotation.length]);
+                }
                 gameIndex = state.gameIndex;
                 phase = state.phase || 'game';
                 setupMatch();
@@ -329,8 +339,7 @@
         };
 
         function saveState() {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({ players, results, gameIndex, phase,
-                rotation: combinations === leftRotation ? 'left' : 'legacy' }));
+            localStorage.setItem(STORAGE_KEY, JSON.stringify({ players, results, gameIndex, phase, seatings }));
         }
 
         function showScreen(screenId) {
@@ -340,8 +349,7 @@
         }
 
         function startGame() {
-            combinations = leftRotation;
-            GAMES_PER_ROUND = combinations.length;
+            seatings = [];
             players = ['p1', 'p2', 'p3', 'p4'].map((id, i) =>
                 document.getElementById(id).value.trim() || `Player ${i + 1}`);
             results = [];
@@ -363,7 +371,7 @@
             const playerStats = players.map(name => ({ name, wins: 0, played: 0 }));
             const teamStats = {};
             results.forEach((winner, i) => {
-                const [nA, nB, sA, sB] = combinations[i % GAMES_PER_ROUND];
+                const [nA, nB, sA, sB] = seatingFor(i);
                 const north = [nA, nB], south = [sA, sB];
                 [north, south].forEach(pair => {
                     const key = teamKey(pair[0], pair[1]);
@@ -385,10 +393,7 @@
         }
 
         function setupMatch() {
-            document.getElementById('rotation-hint').textContent = combinations === leftRotation
-                ? 'After each game, move one position to your left.'
-                : 'This saved tournament uses the old rotation. Start a new tournament to rotate left.';
-            currentMatch = combinations[gameIndex % GAMES_PER_ROUND];
+            currentMatch = seatingFor(gameIndex);
             const [nA, nB, sA, sB] = currentMatch;
             const { teamStats } = computeStats();
 
@@ -436,7 +441,7 @@
             tbody.innerHTML = '';
             document.getElementById('history-count').textContent = results.length;
             for (let i = results.length - 1; i >= 0; i--) {
-                const [nA, nB, sA, sB] = combinations[i % GAMES_PER_ROUND];
+                const [nA, nB, sA, sB] = seatingFor(i);
                 const winner = results[i];
                 const won = winner === 'North' ? teamName(nA, nB) : teamName(sA, sB);
                 const lost = winner === 'North' ? teamName(sA, sB) : teamName(nA, nB);
@@ -503,6 +508,7 @@
                 localStorage.removeItem(STORAGE_KEY);
                 players = [];
                 results = [];
+                seatings = [];
                 gameIndex = 0;
                 phase = 'game';
                 showScreen('setup-screen');
